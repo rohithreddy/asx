@@ -4,7 +4,7 @@ version = "0.21.0"
 edition = "2024"
 authors = ["hupe1980"]
 description = "AS2 and AS4 (ebMS3) B2B messaging: BDEW, Peppol, eDelivery and ENTSOG profiles, signed receipts and MDNs, one tower Service to receive"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 repository = "https://github.com/hupe1980/asx"
 readme = "README.md"
 homepage = "https://hupe1980.github.io/asx/"
@@ -24,6 +24,7 @@ include = [
     "/CHANGELOG.md",
     "/SECURITY.md",
     "/THREAT_MODEL.md",
+    "/LICENSE",
     "/LICENSE-APACHE",
     "/LICENSE-MIT",
 ]

@@ -952,11 +952,19 @@ mod tests {
     fn bdew_fixed_randomness_vector_is_byte_pinned() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wssec/swa-enc/");
         let read = |name: &str| std::fs::read(format!("{dir}{name}")).unwrap();
+        let read_key = |name: &str| {
+            let body = String::from_utf8(read(name)).unwrap();
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+                body.trim_end()
+            )
+            .into_bytes()
+        };
         let cert = X509::from_pem(&read("recipient-bp256.cert.pem")).unwrap();
         let fixed = randomness::Fixed {
             cek: (0u8..16).collect(),
             nonces: vec![[0x11; 12], [0x22; 12]],
-            ephemeral_pem: Some(read("ephemeral-bp256.key.pem")),
+            ephemeral_pem: Some(read_key("ephemeral-bp256.body")),
         };
         let envelope = randomness::fixed(fixed, || {
             encrypt_attachments(
@@ -1007,7 +1015,7 @@ mod tests {
             ("part1.fixed@asx", envelope.bodies[1].as_slice()),
         ];
         assert_eq!(
-            decrypt_swa(xml.as_bytes(), &parts, &read("recipient-bp256.key.pem")).unwrap(),
+            decrypt_swa(xml.as_bytes(), &parts, &read_key("recipient-bp256.body")).unwrap(),
             vec![b"first part".to_vec(), b"second part".to_vec()]
         );
     }

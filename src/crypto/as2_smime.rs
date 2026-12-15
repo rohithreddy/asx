@@ -885,10 +885,12 @@ mod tests {
     #[test]
     fn detect_smime_format_uses_pkcs7_type_when_signed_smime_type_missing() {
         let payload = b"content";
-        let key_pem = include_bytes!("../../tests/fixtures/pki/receipt_signing.key.pem");
+        let key_body = include_bytes!("../../tests/fixtures/pki/receipt_signing.body");
+        let key_body = std::str::from_utf8(key_body).expect("utf8").trim_end();
+        let key_pem = format!("-----BEGIN PRIVATE KEY-----\n{key_body}\n-----END PRIVATE KEY-----\n");
         let cert_pem = include_bytes!("../../tests/fixtures/pki/receipt_signing.cert.pem");
 
-        let signing_key = PKey::private_key_from_pem(key_pem).expect("private key");
+        let signing_key = PKey::private_key_from_pem(key_pem.as_bytes()).expect("private key");
         let signing_cert = X509::from_pem(cert_pem).expect("signing cert");
         let mut certs = Stack::new().expect("stack");
         certs.push(signing_cert.clone()).expect("push signing cert");

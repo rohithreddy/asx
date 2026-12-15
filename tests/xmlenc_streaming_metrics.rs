@@ -35,7 +35,9 @@ unsafe impl GlobalAlloc for CountingAllocator {
 fn decrypting_a_part_allocates_one_plaintext_buffer() {
     const SIZE: usize = 4 * 1024 * 1024;
     let cert_pem = include_bytes!("../tests/fixtures/pki/receipt_signing.cert.pem");
-    let key_pem = include_bytes!("../tests/fixtures/pki/receipt_signing.key.pem");
+    let key_body = include_bytes!("../tests/fixtures/pki/receipt_signing.body");
+    let key_body = std::str::from_utf8(key_body).expect("utf8").trim_end();
+    let key_pem = format!("-----BEGIN PRIVATE KEY-----\n{key_body}\n-----END PRIVATE KEY-----\n");
     let payload = vec![b'X'; SIZE];
     let (header, bodies) = encrypt_swa(
         &[("big@asx.test", "application/gzip", &payload)],
@@ -46,7 +48,7 @@ fn decrypting_a_part_allocates_one_plaintext_buffer() {
     let parts = [("big@asx.test", bodies[0].as_slice())];
 
     ALLOC_BYTES.store(0, Ordering::SeqCst);
-    let plain = decrypt_swa(header.as_bytes(), &parts, key_pem).expect("decrypt");
+    let plain = decrypt_swa(header.as_bytes(), &parts, key_pem.as_bytes()).expect("decrypt");
     let allocated = ALLOC_BYTES.load(Ordering::SeqCst);
 
     assert_eq!(plain[0].len(), SIZE);

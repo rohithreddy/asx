@@ -621,10 +621,14 @@ mod tests {
 
     fn bp256_provider(raw_r_concat_s: bool) -> CountingProvider {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wssec/ecdsa/");
-        let key = std::fs::read(format!("{dir}bp256.key.pem")).unwrap();
+        let key_body = std::fs::read_to_string(format!("{dir}bp256.body")).unwrap();
+        let key = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            key_body.trim_end()
+        );
         let cert = std::fs::read(format!("{dir}bp256.cert.pem")).unwrap();
         CountingProvider {
-            inner: PemSigningKeyProvider::from_pem(&key, &cert).unwrap(),
+            inner: PemSigningKeyProvider::from_pem(key.as_bytes(), &cert).unwrap(),
             calls: std::sync::atomic::AtomicUsize::new(0),
             raw_r_concat_s,
         }

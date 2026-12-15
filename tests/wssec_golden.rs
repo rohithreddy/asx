@@ -26,8 +26,13 @@ use asx::__fuzz::{
 };
 use infoset::{assert_golden_text, assert_same_infoset};
 
-const RSA_KEY: &[u8] = include_bytes!("fixtures/pki/receipt_signing.key.pem");
+const RSA_KEY_BODY: &[u8] = include_bytes!("fixtures/pki/receipt_signing.body");
 const RSA_CERT: &[u8] = include_bytes!("fixtures/pki/receipt_signing.cert.pem");
+
+fn rsa_key() -> Vec<u8> {
+    let body = std::str::from_utf8(RSA_KEY_BODY).expect("utf8").trim_end();
+    format!("-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\n").into_bytes()
+}
 
 /// A fixed envelope with two `wsu:Id` targets, as the AS4 send path signs it.
 const ENVELOPE: &str = concat!(
@@ -53,7 +58,7 @@ fn rsa_xmlsig_signature_bytes_golden() {
     let same_document = generate_xmlsig_signature(
         ENVELOPE,
         &["#as4-messaging", "#as4-body"],
-        RSA_KEY,
+        &rsa_key(),
         RSA_CERT,
         WsSecOutboundKeyInfoProfile::X509DataAndRsaKeyValue,
     )
@@ -65,7 +70,7 @@ fn rsa_xmlsig_signature_bytes_golden() {
         ENVELOPE,
         &["#as4-messaging", "#as4-body", "cid:payload-1@asx.test"],
         &[("cid:payload-1@asx.test", payload)],
-        RSA_KEY,
+        &rsa_key(),
         RSA_CERT,
         WsSecOutboundKeyInfoProfile::BinarySecurityTokenX509v3,
     )

@@ -12,7 +12,7 @@ const BASE_XML_FIXTURE: &str = "tests/fixtures/wssec/signed_message.xml.golden";
 const PREFIX_VARIANT_XML_FIXTURE: &str =
     "tests/fixtures/wssec/signed_message_prefix_variant.xml.golden";
 const C14N_GOLDEN_FIXTURE: &str = "tests/fixtures/wssec/payload-1.c14n.golden";
-const SIGNING_KEY_FIXTURE: &str = "tests/fixtures/pki/receipt_signing.key.pem";
+const SIGNING_KEY_FIXTURE: &str = "tests/fixtures/pki/receipt_signing.body";
 const SIGNING_CERT_FIXTURE: &str = "tests/fixtures/pki/receipt_signing.cert.pem";
 
 fn build_multi_reference_unsigned_envelope() -> String {
@@ -33,7 +33,12 @@ fn build_multi_reference_unsigned_envelope() -> String {
 
 fn build_multi_reference_signed_envelope(detached_bytes: &[u8]) -> String {
     let unsigned = build_multi_reference_unsigned_envelope();
-    let signing_key = std::fs::read(SIGNING_KEY_FIXTURE).expect("signing key fixture");
+    let key_body = std::fs::read_to_string(SIGNING_KEY_FIXTURE).expect("signing key fixture");
+    let signing_key = format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        key_body.trim_end()
+    )
+    .into_bytes();
     let signing_cert = std::fs::read(SIGNING_CERT_FIXTURE).expect("signing cert fixture");
     let reference_uris = ["#msg-1", "#body-1", "cid:payload@example.com"];
     let external_refs = [("cid:payload@example.com", detached_bytes)];

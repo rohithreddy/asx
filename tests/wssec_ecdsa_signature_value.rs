@@ -40,6 +40,15 @@ fn fixture_cert(curve: &str) -> Vec<u8> {
     fixture(&format!("{curve}.cert.pem")).into_bytes()
 }
 
+fn fixture_key(curve: &str) -> Vec<u8> {
+    let body = fixture(&format!("{curve}.body"));
+    format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        body.trim_end()
+    )
+    .into_bytes()
+}
+
 /// The `ds:SignatureValue` text span of `xml`.
 fn signature_value_span(xml: &str) -> std::ops::Range<usize> {
     let open = xml.find("SignatureValue>").expect("a ds:SignatureValue") + "SignatureValue>".len();
@@ -367,7 +376,7 @@ fn asx_sign(curve: &str) -> String {
     let signature = generate_xmlsig_signature(
         &unsigned_envelope(),
         &["#body"],
-        fixture(&format!("{curve}.key.pem")).as_bytes(),
+        &fixture_key(curve),
         &fixture_cert(curve),
         WsSecOutboundKeyInfoProfile::X509DataOnly,
     )
