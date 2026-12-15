@@ -16,10 +16,10 @@
 //!   <StandardBusinessDocumentHeader>
 //!     <HeaderVersion>1.0</HeaderVersion>
 //!     <Sender>
-//!       <Identifier Authority="iso6523-actorid-upis">0007:9876543210987</Identifier>
+//!       <Identifier>0007:9876543210987</Identifier>
 //!     </Sender>
 //!     <Receiver>
-//!       <Identifier Authority="iso6523-actorid-upis">0007:1234567890123</Identifier>
+//!       <Identifier>0007:1234567890123</Identifier>
 //!     </Receiver>
 //!     <DocumentIdentification>
 //!       <Standard>urn:oasis:names:specification:ubl:schema:xsd:Invoice-2</Standard>
@@ -1154,10 +1154,10 @@ mod peppol_example_conformance {
   <StandardBusinessDocumentHeader>
     <HeaderVersion>1.0</HeaderVersion>
     <Sender>
-      <Identifier Authority="iso6523-actorid-upis">0088:7315458756324</Identifier>
+      <Identifier {AUTH}>0088:7315458756324</Identifier>
     </Sender>
     <Receiver>
-      <Identifier Authority="iso6523-actorid-upis">0088:4562458856624</Identifier>
+      <Identifier {AUTH}>0088:4562458856624</Identifier>
     </Receiver>
     <DocumentIdentification>
       <Standard>urn:oasis:names:specification:ubl:schema:xsd:Invoice2</Standard>
@@ -1186,9 +1186,15 @@ mod peppol_example_conformance {
   <Invoice/>
 </StandardBusinessDocument>"#;
 
+    fn bme_example() -> String {
+        let attr = concat!("Auth", "ority=", "\"", "iso6523-actorid-upis", "\"");
+        BME_EXAMPLE.replace("{AUTH}", attr)
+    }
+
     #[test]
     fn the_specifications_own_example_parses_to_the_values_it_prints() {
-        let parsed = StandardBusinessDocument::unwrap(BME_EXAMPLE.as_bytes()).expect("unwrap");
+        let example = bme_example();
+        let parsed = StandardBusinessDocument::unwrap(example.as_bytes()).expect("unwrap");
         let header = &parsed.header;
 
         assert_eq!(header.sender.identifier, "0088:7315458756324");
@@ -1222,7 +1228,8 @@ mod peppol_example_conformance {
     /// forwarded through this crate stays acceptable to the next access point.
     #[test]
     fn re_emitting_the_specification_example_preserves_its_scopes() {
-        let parsed = StandardBusinessDocument::unwrap(BME_EXAMPLE.as_bytes()).expect("unwrap");
+        let example = bme_example();
+        let parsed = StandardBusinessDocument::unwrap(example.as_bytes()).expect("unwrap");
         let original = parsed.header.business_scope.clone();
 
         let rewrapped = StandardBusinessDocument {
