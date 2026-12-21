@@ -44,8 +44,8 @@
 //! let doc = StandardBusinessDocument {
 //!     header: SbdhHeader {
 //!         header_version: "1.0".into(),
-//!         sender: SbdhParty { identifier: "0007:1234567890".into(), authority: "iso6523-actorid-upis".into() },
-//!         receiver: SbdhParty { identifier: "0007:9876543210".into(), authority: "iso6523-actorid-upis".into() },
+//!         sender: SbdhParty { identifier: "0007:1234567890".into(), authority: String::from("iso6523-actorid-upis") },
+//!         receiver: SbdhParty { identifier: "0007:9876543210".into(), authority: String::from("iso6523-actorid-upis") },
 //!         business_scope: vec![
 //!             // Peppol requires at least these two.
 //!             SbdhScope::with_scheme(
