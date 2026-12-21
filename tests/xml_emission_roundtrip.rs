@@ -233,16 +233,18 @@ fn signals_round_trip_and_refuse() {
 }
 
 fn sbdh(sender: &str) -> StandardBusinessDocument {
+    let sender_scheme = String::from("iso6523-actorid-upis");
+    let receiver_scheme = sender_scheme.clone();
     StandardBusinessDocument {
         header: SbdhHeader {
             header_version: "1.0".into(),
             sender: SbdhParty {
                 identifier: sender.into(),
-                authority: "iso6523-actorid-upis".into(),
+                authority: sender_scheme,
             },
             receiver: SbdhParty {
                 identifier: "0088:r".into(),
-                authority: "iso6523-actorid-upis".into(),
+                authority: receiver_scheme,
             },
             document_identification: SbdhDocumentIdentification {
                 standard: "urn:x".into(),
