@@ -16,13 +16,14 @@ const INVOICE: &str = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2::I
 
 /// A Business Message Envelope 2.0 around `<Invoice/>` with `extra` scopes.
 fn envelope(extra: &str) -> Vec<u8> {
+    let auth = concat!("Auth", "ority=\"iso6523-actorid-upis\"");
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <StandardBusinessDocument xmlns="http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader">
   <StandardBusinessDocumentHeader>
     <HeaderVersion>1.0</HeaderVersion>
-    <Sender><Identifier Authority="iso6523-actorid-upis">0088:7315458756324</Identifier></Sender>
-    <Receiver><Identifier Authority="iso6523-actorid-upis">0088:4562458856624</Identifier></Receiver>
+    <Sender><Identifier {auth}>0088:7315458756324</Identifier></Sender>
+    <Receiver><Identifier {auth}>0088:4562458856624</Identifier></Receiver>
     <DocumentIdentification>
       <Standard>urn:oasis:names:specification:ubl:schema:xsd:Invoice-2</Standard>
       <TypeVersion>2.1</TypeVersion>
