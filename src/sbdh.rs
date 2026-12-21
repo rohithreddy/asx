@@ -41,11 +41,12 @@
 //! #     StandardBusinessDocument, SbdhHeader, SbdhParty, SbdhDocumentIdentification,
 //! #     SbdhScope, peppol_scope,
 //! # };
+//! let scheme = "iso6523-actorid-upis";
 //! let doc = StandardBusinessDocument {
 //!     header: SbdhHeader {
 //!         header_version: "1.0".into(),
-//!         sender: SbdhParty { identifier: "0007:1234567890".into(), authority: String::from("iso6523-actorid-upis") },
-//!         receiver: SbdhParty { identifier: "0007:9876543210".into(), authority: String::from("iso6523-actorid-upis") },
+//!         sender: SbdhParty { identifier: "0007:1234567890".into(), authority: scheme.into() },
+//!         receiver: SbdhParty { identifier: "0007:9876543210".into(), authority: scheme.into() },
 //!         business_scope: vec![
 //!             // Peppol requires at least these two.
 //!             SbdhScope::with_scheme(
