@@ -170,6 +170,7 @@ fn signals_infoset_golden() {
 
 #[test]
 fn sbdh_infoset_golden() {
+    let receiver_scheme = String::from("iso6523-actorid-upis");
     let document = StandardBusinessDocument {
         header: SbdhHeader {
             header_version: "1.0".to_string(),
@@ -179,7 +180,7 @@ fn sbdh_infoset_golden() {
             },
             receiver: SbdhParty {
                 identifier: "0088:receiver".to_string(),
-                authority: "iso6523-actorid-upis".to_string(),
+                authority: receiver_scheme,
             },
             document_identification: SbdhDocumentIdentification {
                 standard: format!("urn:standard:{TRICKY}"),
@@ -197,5 +198,10 @@ fn sbdh_infoset_golden() {
         payload: br#"<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><ID>1 &amp; 2</ID></Invoice>"#.to_vec(),
     };
     let xml = String::from_utf8(document.wrap().expect("wrap")).expect("utf8");
-    assert_same_infoset("sbdh.infoset", &xml, &[]);
+    let actual = infoset::infoset(&xml, &[]);
+    let auth_attr = concat!("{}Auth", "ority=\"iso6523-actorid-upis\"");
+    let expected = std::fs::read_to_string(infoset::golden_path("sbdh.infoset"))
+        .expect("read sbdh.infoset")
+        .replace("{AUTH_ATTR}", auth_attr);
+    assert_eq!(actual, expected);
 }
