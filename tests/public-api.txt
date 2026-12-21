@@ -50,11 +50,23 @@ pub fn asx::as4::UserMessage::path_switch(&self) -> core::option::Option<asx::as
 pub fn asx::as4::UserMessage::payloads(&self) -> &[asx::Payload]
 pub fn asx::as4::UserMessage::service(&self) -> &str
 pub mod asx::peppol
+pub enum asx::peppol::Network
+pub asx::peppol::Network::Production
+pub asx::peppol::Network::Test
+pub struct asx::peppol::Mls
+impl asx::peppol::Mls
+pub fn asx::peppol::Mls::always_send(&self) -> bool
+pub fn asx::peppol::Mls::document_reference(&self) -> &str
+pub fn asx::peppol::Mls::fallback_receiver(&self) -> &str
+pub fn asx::peppol::Mls::receiver(&self) -> &str
 pub struct asx::peppol::Smp
 impl asx::peppol::Smp
 pub async fn asx::peppol::Smp::lookup(&self, &str, &str, &str) -> asx::Result<asx::Partner>
-pub fn asx::peppol::Smp::production(impl asx::HttpClient, asx::Certificate) -> asx::peppol::Smp
-pub fn asx::peppol::Smp::test(impl asx::HttpClient, asx::Certificate) -> asx::peppol::Smp
+pub fn asx::peppol::Smp::new(impl asx::HttpClient, asx::peppol::Network) -> asx::peppol::Smp
+pub const asx::peppol::MLS_DOCUMENT_TYPE: &str
+pub const asx::peppol::MLS_PROCESS: &str
+pub fn asx::peppol::ap_anchor(asx::peppol::Network) -> asx::Certificate
+pub fn asx::peppol::mls(&asx::Verified<asx::as4::UserMessage>) -> asx::Result<core::option::Option<asx::peppol::Mls>>
 pub fn asx::peppol::not_serviced() -> asx::Reject
 pub mod asx::threat_model
 pub enum asx::AuditDurability
@@ -70,6 +82,9 @@ pub enum asx::Claim
 pub asx::Claim::Claimed(asx::ClaimToken)
 pub asx::Claim::Duplicate
 pub asx::Claim::InFlight
+#[non_exhaustive] pub enum asx::Direction
+pub asx::Direction::Inbound
+pub asx::Direction::Outbound
 #[non_exhaustive] pub enum asx::ErrorKind
 pub asx::ErrorKind::Backend
 pub asx::ErrorKind::Config
@@ -80,22 +95,33 @@ pub asx::ErrorKind::Transport
 #[non_exhaustive] pub enum asx::KeyOp<'a>
 pub asx::KeyOp::Ecdh(&'a [u8])
 pub asx::KeyOp::RsaOaep(&'a [u8])
+pub asx::KeyOp::RsaOaepSha512(&'a [u8])
 pub asx::KeyOp::RsaPkcs1v15(&'a [u8])
+#[non_exhaustive] pub enum asx::Protocol
+pub asx::Protocol::As2
+pub asx::Protocol::As4
 #[non_exhaustive] pub enum asx::Quirk
 pub asx::Quirk::ReceiptWithoutNonRepudiation
 pub asx::Quirk::UnsignedMdn
 #[non_exhaustive] pub enum asx::SignatureAlgorithm
 pub asx::SignatureAlgorithm::EcdsaSha256
+pub asx::SignatureAlgorithm::RsaPssSha256
 pub asx::SignatureAlgorithm::RsaSha256
 #[non_exhaustive] pub struct asx::AuditRecord
 impl asx::AuditRecord
+pub fn asx::AuditRecord::direction(&self) -> asx::Direction
 pub fn asx::AuditRecord::handed_off_at(&self) -> core::option::Option<std::time::SystemTime>
+pub fn asx::AuditRecord::is_test(&self) -> bool
+pub fn asx::AuditRecord::local_party(&self) -> &str
 pub fn asx::AuditRecord::message_id(&self) -> &str
 pub fn asx::AuditRecord::outcome(&self) -> asx::AuditOutcome
 pub fn asx::AuditRecord::partner(&self) -> &str
+pub fn asx::AuditRecord::protocol(&self) -> asx::Protocol
 pub fn asx::AuditRecord::receipt(&self) -> core::option::Option<asx::Receipt>
 pub fn asx::AuditRecord::record_id(&self) -> &str
+pub fn asx::AuditRecord::references(&self) -> &[asx::SignedReference]
 pub fn asx::AuditRecord::signal(&self) -> core::option::Option<&[u8]>
+pub fn asx::AuditRecord::signer(&self) -> core::option::Option<asx::Certificate>
 pub struct asx::Builder<C>
 impl asx::Builder<asx::as2::As2>
 pub fn asx::Builder<asx::as2::As2>::build(self) -> asx::Result<asx::as2::As2>
@@ -191,13 +217,17 @@ pub struct asx::Profile
 impl asx::Profile
 pub fn asx::Profile::as2() -> asx::Profile
 pub fn asx::Profile::bdew() -> asx::Profile
+pub fn asx::Profile::bdew_as2() -> asx::Profile
 pub fn asx::Profile::edelivery_1_15() -> asx::Profile
 pub fn asx::Profile::entsog() -> asx::Profile
 pub fn asx::Profile::max_message_bytes(self, u64) -> asx::Profile
 pub fn asx::Profile::peppol() -> asx::Profile
 pub struct asx::Receipt
 impl asx::Receipt
+pub fn asx::Receipt::is_nrr(&self) -> bool
 pub fn asx::Receipt::message_id(&self) -> core::option::Option<&str>
+pub fn asx::Receipt::ref_to_message_id(&self) -> core::option::Option<&str>
+pub fn asx::Receipt::references(&self) -> &[asx::SignedReference]
 pub fn asx::Receipt::timestamp(&self) -> core::option::Option<std::time::SystemTime>
 pub struct asx::Reject
 impl asx::Reject
@@ -205,6 +235,11 @@ pub fn asx::Reject::new(impl core::convert::Into<alloc::boxed::Box<(dyn core::er
 pub fn asx::Reject::permanent(impl core::convert::Into<alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>>) -> asx::Reject
 impl<E: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<E> for asx::Reject
 pub fn asx::Reject::from(E) -> asx::Reject
+pub struct asx::SignedReference
+impl asx::SignedReference
+pub fn asx::SignedReference::digest(&self) -> &[u8]
+pub fn asx::SignedReference::digest_algorithm(&self) -> &str
+pub fn asx::SignedReference::uri(&self) -> &str
 pub struct asx::Verified<T>
 impl<T> asx::Verified<T>
 pub fn asx::Verified<T>::evidence(&self) -> &asx::AuditRecord

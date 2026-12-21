@@ -1,6 +1,6 @@
 +++
 title = "Observability"
-description = "Tracing spans and events, optional metrics, and the audit records of every exchange."
+description = "Tracing spans, optional metrics, and the audit record of every exchange: typed non-repudiation evidence for AS4 receipts and AS2 MDNs."
 +++
 
 Three observability seams; none can change what happens to a message:
@@ -19,7 +19,7 @@ The application installs a subscriber and a recorder, for example:
 
 ```toml
 [dependencies]
-asx = { version = "0.21", features = ["metrics"] }
+asx = { version = "0.24", features = ["metrics"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 metrics-exporter-prometheus = "0.17"
 ```
@@ -139,7 +139,7 @@ Install an [`AuditSink`](https://docs.rs/asx/latest/asx/trait.AuditSink.html) pe
 | AS4 send, response unverifiable | outbound / `indeterminate` | the response bytes, if any |
 | AS2 send (or `verify_async_mdn`) answered by an MDN | outbound / `delivered`, `partner_error` or `indeterminate` | the MDN |
 | AS4 or AS2 receive, handler returned `Ok` | inbound / `accepted` | the receipt or MDN issued for it |
-| AS4 test-service message | inbound / `accepted` | the receipt issued for it |
+| AS4 test message (ebMS3 ping or Fahrplan test) | inbound / `accepted` (`is_test()`) | the receipt issued for it |
 | AS4 or AS2 duplicate (authenticated) | inbound / `duplicate` | the fresh receipt or MDN issued for it |
 | In flight, or refused (before or after authentication) | — | no record |
 
@@ -155,11 +155,20 @@ One inbound leg has one `record_id`: the handler's `Verified::evidence()` (at ha
 |---|---|
 | `record_id()` | UUIDv7, the idempotency key; one per leg |
 | `message_id()` | the user message's `eb:MessageId` / AS2 `Message-ID` |
-| `partner()` | the counterparty's configured id |
+| `partner()` | the counterparty: the configured partner on a send, the sender's `eb:From` PartyId / `AS2-From` on a receive |
+| `local_party()` | the local party's configured id (sender on a send, receiver on a receive) |
+| `protocol()`, `direction()` | `Protocol::{As2, As4}`, `Direction::{Outbound, Inbound}` |
+| `is_test()` | the user message was a test (ebMS3 test action with the ebMS3 test service or the BDEW Fahrplan service): receipted, never delivered |
+| `signer()` | the counterparty certificate the library verified: the receipt or MDN signer on a send, the message signer on a receive; `None` when nothing verified or the stored DER does not parse |
+| `references()` | the `ds:Reference`s (`uri()`, `digest_algorithm()`, `digest()`) the user message's signature covered; empty for AS2 |
 | `outcome()` | `AuditOutcome`: `Delivered`, `PartnerError`, `Indeterminate` (send); `Accepted`, `Duplicate` (receive) |
-| `receipt()` | the positive receipt (`message_id()`, `timestamp()`) on `Delivered`, `Accepted` and `Duplicate`; `None` otherwise |
+| `receipt()` | the positive receipt (`message_id()`, `timestamp()`, `ref_to_message_id()`, `references()`, `is_nrr()`) on `Delivered`, `Accepted` and `Duplicate`; `None` otherwise |
 | `handed_off_at()` | when the handler got the message (`Accepted` legs whose handler ran) |
 | `signal()` | the receipt, MDN or `eb:Error` bytes as on the wire |
+
+asx never builds a record whose receipt names another message. In the stored form, `signal.ref_to_message_id` is that acknowledgement, read by `receipt().ref_to_message_id()`; the top-level `ref_to_message_id` is the *user message's own* `eb:RefToMessageId` (usually `null`), not the signal's.
+
+`receipt().is_nrr()` is Non-Repudiation of Receipt: the signal is signed and names `message_id()`; AS4, `signal.nrr` (`receipt().references()`) echoes every `references()` entry with the same algorithm and digest, in any order, no URI twice; AS2, the MIC matched. The rule is re-applied on every read, so a record changed in storage reads `false`; it still deserializes, for investigation. Every receipt asx issues is NRR (its `signal.nrr` is what it echoed); a partner's is not only under the `ReceiptWithoutNonRepudiation` or `UnsignedMdn` quirk.
 
 `signal.message_id` and `signal.timestamp` are the signal's own values as written: for a receipt asx issues, the `eb:MessageId` and the millisecond `eb:Timestamp` it signed (AS2: the `Message-ID` header and the CMS `signingTime`). A received AS2 MDN records neither: its `Message-ID` is not signed.
 

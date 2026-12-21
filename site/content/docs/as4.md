@@ -1,6 +1,6 @@
 +++
 title = "AS4"
-description = "Send and receive AS4 messages, verify receipts, the BDEW path switch and Peppol SMP lookup."
+description = "Send and receive AS4 (ebMS3) messages in Rust: verified receipts, ping and the 4ÜNB Fahrplan test, the BDEW path switch and Peppol SMP lookup."
 aliases = ["/docs/transport/"]
 +++
 
@@ -39,9 +39,11 @@ async fn send_invoice(as4: &As4, partner: &Partner, invoice: Vec<u8>, attachment
   CR/LF, a name repeated in one part.
 
   German market processes fill the RzÜ AS4 2.6 Kap. 6 properties from the
-  EDIFACT envelope and send one Übertragungsdatei per message (Kap. 7.2).
-  Both are market-process rules: the library carries the values and does not
-  check them (BDEW AS4-Profil 1.2 Kap. 2.3.5):
+  EDIFACT envelope: the library carries the values and does not check them
+  (BDEW AS4-Profil 1.2 Kap. 2.3.5). One Übertragungsdatei per message
+  (Kap. 7.2) is enforced under `Profile::bdew()`: `send` refuses a second
+  payload (`ErrorKind::Config`), and an inbound message declaring more than
+  one part is answered `EBMS:0010` before any key is used.
 
   | Property | From |
   |---|---|
@@ -73,16 +75,23 @@ async fn send_utilmd(as4: &As4, partner: &Partner, interchange: Vec<u8>) -> asx:
   `http://docs.oasis-open.org/ebxml-msg/as4/200902/action`.
 - **Message id and timestamp.** Fresh by default; set both from your outbox
   for [retries](@/docs/getting-started.md#retrying).
-- **Ping.** `Message::ping(&partner)` sends a test-service message
-  (eDelivery 1.15 §3.2.4, BDEW Kap. 2.3.6): receipted, never delivered. It still
-  needs a payload.
+- **Ping.** `Message::ping(&partner)` sends a test message: receipted, never
+  delivered, recorded with `is_test()`. By default the ebMS3 test service
+  (ebMS3 §5.2.2.9, BDEW Kap. 2.3.6), with or without a payload. Under
+  `Profile::bdew()`, `.service(FP)` sends the **4ÜNB Fahrplan connectivity
+  test** (Regelungen Fahrplanprozess 2.3 §4.3.1, §5.3): no payload. A
+  payload-less ping is signed only and needs no encryption certificate.
 
 ```rust
-use asx::{as4::{As4, Message}, Partner, Payload};
+use asx::{as4::{As4, Message}, Partner};
 
-async fn ping(as4: &As4, partner: &Partner) -> asx::Result<()> {
-    as4.send(Message::ping(partner).payload(Payload::new(b"ping".to_vec(), "text/plain"))).await?;
-    Ok(())
+const FP: &str = "https://www.bdew.de/as4/communication/services/FP";
+
+/// Test the connection to a TSO: Ok means its gateway answered with a
+/// signed, non-repudiable receipt.
+async fn fahrplan_test(as4: &As4, tso: &Partner) -> asx::Result<bool> {
+    let receipt = as4.send(Message::ping(tso).service(FP)).await?;
+    Ok(receipt.is_nrr())
 }
 ```
 
@@ -205,12 +214,14 @@ fn endpoint(as4: &As4, store: impl DedupStore) -> Inbound {
 | Body above `max_message_bytes` | HTTP 413 | no | — |
 | Unparseable, ambiguous (a repeated `Content-Type` or MIME part header included), or not SwA | HTTP 400 + `EBMS:0004` | no | — |
 | Signature invalid, or signer not authorized for the claimed sender | HTTP 400 + `EBMS:0101` | no | — |
-| `eb:To` is not the local party | HTTP 400 + `EBMS:0004` | no | — |
-| Unsigned or unencrypted where the profile requires it | HTTP 400 + `EBMS:0103` | no | — |
+| `eb:To` is not the local party | HTTP 400 + `EBMS:0003` ValueInconsistent | no | — |
+| Unsigned | HTTP 400 + `EBMS:0101` under `bdew()` (RzÜ AS4 2.6 Kap. 5), `EBMS:0103` elsewhere | no | — |
+| Signed but unencrypted | HTTP 400 + `EBMS:0103` | no | — |
+| More than one payload part under `bdew()` (RzÜ AS4 2.6 Kap. 7.2) | HTTP 400 + `EBMS:0010` | no | — |
 | Decryption failed (any cause, one indistinguishable answer) | HTTP 400 + `EBMS:0102` | no | — |
 | Attachment digest mismatch | HTTP 400 + `EBMS:0101` | no | — |
 | Decompression failed, or output above `max_message_bytes` | HTTP 400 + `EBMS:0303` | no | — |
-| Test-service message | HTTP 200 + signed receipt (recorded, `accepted`) | no | — |
+| Test message (ebMS3 test service, or the Fahrplan service, with the ebMS3 test action; with or without a payload, which is never opened) | HTTP 200 + signed receipt (recorded, `accepted`, `is_test()`) | no | — |
 | Duplicate (`Claim::Duplicate`) | HTTP 200 + a fresh signed receipt (recorded, `duplicate`) | no | unchanged |
 | In flight (`Claim::InFlight`) | HTTP 503 | no | unchanged |
 | `claim` failed | HTTP 500 + `EBMS:0004` | no | — |
@@ -258,11 +269,36 @@ For comparing captures with a partner's:
 - **Properties.** `eb:Property` values are element text; `CompressionType` and
   `MimeType` are read from the signed `eb:PartProperties` only.
 
-## Peppol: finding a partner
+## Peppol
 
-With the `peppol` feature, `peppol::Smp` finds a receiver through BDXL on the
-OpenPeppol SML, verifies the SMP signature against your trust anchor, and
-returns a `Partner` (endpoint, AP certificate, party id from its CN).
+With the `peppol` feature, the crate ships the Peppol PKI 2025 (G3)
+certificate authorities. Trust the access point CA of your network:
+
+```rust
+use asx::{as4::As4, peppol::{ap_anchor, Network, Smp}, LocalParty, Profile};
+
+fn peppol(local: LocalParty, http: impl asx::HttpClient) -> asx::Result<(As4, Smp)> {
+    let as4 = As4::builder(Profile::peppol())
+        .local(local)
+        .trust_anchor(ap_anchor(Network::Production))
+        .build()?;
+    Ok((as4, Smp::new(http, Network::Production)))
+}
+```
+
+`ap_anchor` is `PEPPOL ACCESS POINT CA - G3`, not the G3 root: the root also
+issues SMP certificates, which are no access points. Under `Profile::peppol()`,
+`build()` refuses any other OpenPeppol certificate as an anchor (the root, an
+SMP CA, a G2 CA) and the production and test CA together. A private test PKI
+is accepted as it is. Inbound, the signer must be named by a reference to an
+`#X509v3` BinarySecurityToken (Peppol AS4 2.0.3 §4.7); inline `X509Data` or a
+PKI path is refused with `EBMS:0103`.
+
+### Finding a partner
+
+`Smp::new(http, network)` finds a receiver through BDXL on the network's SML,
+verifies the SMP signature against the shipped G3 SMP CA, and returns a
+`Partner` (endpoint, AP certificate, party id from its CN).
 
 ```rust
 use asx::{as4::{As4, Message}, peppol::Smp, Payload};
@@ -286,12 +322,46 @@ async fn send_to_participant(smp: &Smp, as4: &As4, ubl: Vec<u8>) -> asx::Result<
 }
 ```
 
-`Smp::production(http, anchor)` and `Smp::test(http, anchor)` take an
+`Smp::new` takes an
 [`HttpClient`](https://docs.rs/asx/latest/asx/trait.HttpClient.html). A
 looked-up partner is not registered with the client; it is validated against
 the profile at send. A receiver that does not serve a document type returns
 `Err(asx::peppol::not_serviced())` from its handler. The SBDH envelope is not
-built: put the complete document in the `Payload`.
+built: put the complete envelope (Business Message Envelope 2.0) in the
+`Payload`.
+
+### Message Level Status
+
+Every Peppol access point receives MLS from 2027-02-28 and sends it from
+2027-03-31. `peppol::mls(&message)` says how to answer a received business
+document (Peppol MLS 1.1.0):
+
+```rust
+fn answer(message: &asx::Verified<asx::as4::UserMessage>, rejected: bool) -> asx::Result<()> {
+    if let Some(mls) = asx::peppol::mls(message)? {
+        if rejected || mls.always_send() {
+            // Build the ApplicationResponse with cbc:ID = mls.document_reference(),
+            // look up mls.receiver() (or mls.fallback_receiver() when the SMP has
+            // no MLS registration) for peppol::MLS_DOCUMENT_TYPE / MLS_PROCESS,
+            // and send it.
+        }
+    }
+    Ok(())
+}
+```
+
+| Envelope | Result |
+|---|---|
+| `MLS_TYPE` `ALWAYS_SEND` | `always_send()`: answer AP, AB and RE |
+| `MLS_TYPE` absent, `FAILURE_ONLY`, or anything else | answer RE only (§4.2) |
+| `MLS_TO` `0242:<main id>`, `…-MLS`, `…-MLS.<x>` of the signing provider | `receiver()` is that value |
+| `MLS_TO` of another provider, another scheme, malformed, repeated | `receiver()` is `0242:<main id>` from the signer's seat id (§4.1) |
+| the message is an MLS or an MLR | `None`: never answered (OP-MLS-03) |
+
+The main id is the six digits of the signer certificate's CN (`POP000123` →
+`0242:000123`); the CN is the verified one, so an envelope cannot redirect the
+MLS to another provider. Building the ApplicationResponse, the accept/reject
+decision, queueing and service-level monitoring stay the access point's.
 
 ## Not supported
 

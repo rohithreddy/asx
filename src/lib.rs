@@ -17,7 +17,7 @@
 //! | `as2` (default) | [`as2`] |
 //! | `as4` (default) | [`as4`] |
 //! | `http-client` (default) | the built-in HTTPS [`HttpClient`] |
-//! | `peppol` | [`peppol`]: SMP lookup through BDXL with the bundled DNS resolver; implies `as4` |
+//! | `peppol` | [`peppol`]: G3 trust anchors, SMP lookup through BDXL with the bundled DNS resolver, Message Level Status; implies `as4` |
 //! | `metrics` | counters and histograms through the [`metrics`](https://docs.rs/metrics) facade |
 //! | `test-util` | [`testkit`]: test PKI, loopback partner, store suites; for `[dev-dependencies]` only |
 //!
@@ -131,7 +131,9 @@ pub(crate) mod revocation;
 #[cfg(any(feature = "as2", feature = "as4"))]
 mod verified;
 
-pub use audit::{AuditDurability, AuditOutcome, AuditRecord, AuditSink};
+pub use audit::{
+    AuditDurability, AuditOutcome, AuditRecord, AuditSink, Direction, Protocol, SignedReference,
+};
 #[cfg(any(feature = "as2", feature = "as4"))]
 pub use builder::Builder;
 #[doc(hidden)]

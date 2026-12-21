@@ -59,13 +59,13 @@ interop:
     set -euo pipefail
     export ASX_PHASE4_IMAGE="${ASX_PHASE4_IMAGE:-$(docker build -q --provenance=false tests/fixtures/phase4)}"
     for t in interop_openssl_smime_oracle interop_openssl_tls_oracle interop_xmlsec_oracle interop_redis_storage_conformance \
-             interop_phase4_counterparty interop_phase4_encryption interop_phase4_path_switch; do
+             interop_phase4_counterparty interop_phase4_encryption interop_phase4_path_switch interop_phase4_connectivity; do
         echo "── $t"
         cargo test --locked --all-features --test "$t" -- --ignored --test-threads=1
     done
 
 # `bash scripts/public-api-check.sh --update` rewrites tests/public-api.txt.
-[doc('Public-API gate: snapshot, at most 172 items, no deleted name (nightly + cargo-public-api)')]
+[doc('Public-API gate: snapshot, at most 205 items, no deleted name (nightly + cargo-public-api)')]
 public-api:
     bash scripts/public-api-check.sh
 
@@ -284,6 +284,11 @@ references:
         'https://openpeppol.atlassian.net/wiki/spaces/OPMA/pages/3977936899'
     fetch bdew regelungen-zum-uebertragungsweg-as4-2.6-20260401.pdf \
         'https://www.bundesnetzagentur.de/DE/Beschlusskammern/BK06/BK6_83_Zug_Mess/835_mitteilungen_datenformate/Mitteilung_56/Anlagen/Regelungen_zum_Uebertragungsweg_AS4_2_6_20260401.pdf?__blob=publicationFile&v=1'
+    # German energy-market AS2 (spec 052): RzÜ 1.11 and the TR it cites.
+    fetch bdew regelungen-zum-uebertragungsweg-1.11.pdf \
+        'https://www.bundesnetzagentur.de/DE/Beschlusskammern/BK06/BK6_83_Zug_Mess/835_mitteilungen_datenformate/Mitteilung_58/Anlagen/Rz%C3%9C_Regelungen_zum_%C3%9Cbertragungsweg_1.11.pdf?__blob=publicationFile&v=1'
+    fetch bdew bsi-tr-03116-4.pdf \
+        'https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Publikationen/TechnischeRichtlinien/TR03116/BSI-TR-03116-4.pdf?__blob=publicationFile'
     # The SM-PKI documents RzÜ Kap. 5.4 points to (spec 026).
     fetch bdew bsi-tr-03109-4-sm-pki-1.2.1.pdf \
         'https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Publikationen/TechnischeRichtlinien/TR03109/TR-03109-4_PKI.pdf?__blob=publicationFile&v=3'

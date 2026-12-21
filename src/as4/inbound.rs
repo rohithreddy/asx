@@ -4,6 +4,7 @@
 
 use super::client::{As4, UserMessage};
 use super::receive::{SenderAuthorization, SenderAuthorizer, VerifiedInbound};
+use super::types::Ebms;
 use crate::audit::{AuditOutcome, Direction, Protocol, RecordBuilder};
 use crate::core::{AsxError, ErrorCode, ErrorContext};
 use crate::crypto::wssec::xmlenc::{self, RecipientRef};
@@ -11,7 +12,7 @@ use crate::dedup::{Claim, ClaimToken, DedupProtocol, DedupStore, dedup_key};
 use crate::error::BoxFuture;
 use crate::inbound::{Fault, Handler, Inbound, InboundCore, empty, run_handler, with_body};
 use crate::keys::{Certificate, KeyPair, OwnedKeyOp};
-use crate::profile::{SenderRule, TEST_ACTION, TEST_SERVICE, TokenRef};
+use crate::profile::{SenderRule, TokenRef};
 use crate::telemetry::{ReceiveOutcome, finish_receive_coded, receive_span};
 use crate::verified::{Payload, Verified};
 use bytes::Bytes;
@@ -103,8 +104,8 @@ impl As4Inbound {
                 "the request carries more than one Content-Type header",
                 crate::core::ErrorContext::new("as4_receive_push"),
             );
-            let response = refusal(&err, self.client.config().clock.now());
-            return (response, ReceiveOutcome::Rejected, None, Some(err), None);
+            let (response, code) = refusal(&err, self.client.config());
+            return (response, ReceiveOutcome::Rejected, None, Some(err), code);
         }
         let content_type = request
             .headers()
@@ -116,13 +117,13 @@ impl As4Inbound {
         let verified = match self.verify(body, content_type).await {
             Ok(verified) => verified,
             Err(err) => {
-                let response = refusal(&err, self.client.config().clock.now());
+                let (response, code) = refusal(&err, self.client.config());
                 return (
                     response,
                     ReceiveOutcome::Rejected,
                     err.context.message_id.clone(),
                     Some(err),
-                    None,
+                    code,
                 );
             }
         };
@@ -130,9 +131,10 @@ impl As4Inbound {
 
         // The test service is receipted and recorded, never delivered or
         // claimed.
-        if verified.parsed.service.as_deref() == Some(TEST_SERVICE)
-            && verified.parsed.action == TEST_ACTION
-        {
+        if crate::audit::is_test_message(
+            verified.parsed.service.as_deref(),
+            &verified.parsed.action,
+        ) {
             let builder = self.leg_builder(&verified);
             let response = match self
                 .issue_and_record(&verified, builder, AuditOutcome::Accepted)
@@ -229,6 +231,18 @@ impl As4Inbound {
     ) -> Result<Vec<u8>, String> {
         let config = self.client.config();
         let issued = self.receipt(verified).await?;
+        // The references the receipt echoes, exactly as it writes them.
+        let nrr: Vec<(&str, &str, &str)> = verified
+            .nri
+            .iter()
+            .map(|r| {
+                (
+                    r.uri.as_str(),
+                    r.digest_method_uri.as_str(),
+                    r.digest_value_b64.as_str(),
+                )
+            })
+            .collect();
         let record = builder
             .signal(crate::audit::Signal {
                 bytes: &issued.bytes,
@@ -236,7 +250,7 @@ impl As4Inbound {
                 ref_to_message_id: Some(&verified.parsed.message_id),
                 timestamp: Some(&issued.timestamp),
                 signed: true,
-                nrr: &[],
+                nrr: &nrr,
             })
             .disposition(Some("receipt"))
             .finish(outcome, None)
@@ -333,35 +347,28 @@ impl As4Inbound {
             Err(reject) => {
                 self.abandon(&key, &token).await;
                 // A refusal is an ebMS signal (eDelivery 1.15 §3.3.2).
-                let (code, short, category, description, detail) = match reject.fault {
+                let (error, description, detail) = match reject.fault {
                     Fault::DeliveryFailure => (
-                        "EBMS:0202",
-                        "DeliveryFailure",
-                        "Communication",
+                        Ebms::DeliveryFailure,
                         "the receiving application refused the message",
                         None,
                     ),
                     Fault::Permanent => (
-                        "EBMS:0004",
-                        "Other",
-                        "Content",
+                        Ebms::Other,
                         "the receiving application refused the message permanently",
                         None,
                     ),
                     Fault::NotServiced => (
-                        "EBMS:0004",
-                        "Other",
-                        "Content",
+                        Ebms::Other,
                         "the receiver is not serviced by this access point",
                         Some("PEPPOL:NOT_SERVICED"),
                     ),
                 };
+                let code = error.code();
                 let body = error_body(
                     self.client.config().clock.now(),
                     Some(&message_id),
-                    code,
-                    short,
-                    category,
+                    error,
                     description,
                     detail,
                 );
@@ -395,9 +402,7 @@ impl As4Inbound {
         let body = error_body(
             self.client.config().clock.now(),
             Some(message_id),
-            "EBMS:0004",
-            "Other",
-            "Content",
+            Ebms::Other,
             "the message could not be processed; retry later",
             None,
         );
@@ -522,7 +527,9 @@ impl As4Inbound {
             &receipt_id,
             &verified.parsed.message_id,
             &verified.nri,
-            algorithm.internal(),
+            algorithm
+                .xmldsig()
+                .ok_or_else(|| format!("{algorithm:?} has no XMLDSig form"))?,
         )
         .map_err(|e| e.to_string())?;
         let (_, data) = draft.to_sign();
@@ -563,66 +570,52 @@ struct IssuedReceipt {
 fn error_body(
     now: std::time::SystemTime,
     ref_to: Option<&str>,
-    code: &str,
-    short: &str,
-    category: &str,
+    error: Ebms,
     description: &str,
     detail: Option<&str>,
 ) -> Vec<u8> {
     let id = super::client::fresh_message_id().unwrap_or_else(|_| "error@asx".to_string());
-    super::signals::error_signal(now, &id, ref_to, code, short, category, description, detail)
-        .unwrap_or_default()
+    super::signals::error_signal(now, &id, ref_to, error, description, detail).unwrap_or_default()
 }
 
-/// The HTTP response for a refused message.
-fn refusal(err: &AsxError, now: std::time::SystemTime) -> http::Response<Full<Bytes>> {
-    let (status, code, short, category) = if err.code == ErrorCode::PayloadTooLarge {
-        return empty(StatusCode::PAYLOAD_TOO_LARGE);
+/// The HTTP response for a refused message, and the `eb:Error` code it
+/// carries (none for 413). The one mapping from a refusal to its code.
+fn refusal(
+    err: &AsxError,
+    config: &crate::builder::ClientConfig,
+) -> (http::Response<Full<Bytes>>, Option<&'static str>) {
+    let error = if err.code == ErrorCode::PayloadTooLarge {
+        return (empty(StatusCode::PAYLOAD_TOO_LARGE), None);
     } else if err.context.stage == super::receive::TO_PARTY_STAGE {
-        (StatusCode::BAD_REQUEST, "EBMS:0004", "Other", "Content")
+        // eb:To names another party (ebMS3 §6.7.1 ValueInconsistent).
+        Ebms::ValueInconsistent
     } else if err
         .message
         .contains("signature is required but not present")
     {
-        // Unsigned where the profile requires a signature.
-        (
-            StatusCode::BAD_REQUEST,
-            "EBMS:0103",
-            "PolicyNoncompliance",
-            "Processing",
-        )
+        // Unsigned where the profile requires a signature: EBMS:0101 under
+        // BDEW (RzÜ AS4 2.6 Kap. 5, Verstoßvariante 2), EBMS:0103 elsewhere.
+        if config.profile.unsigned_fails_authentication() {
+            Ebms::FailedAuthentication
+        } else {
+            Ebms::PolicyNoncompliance
+        }
+    } else if err.context.stage == super::receive::PAYLOAD_COUNT_STAGE {
+        // More parts than the profile allows (RzÜ AS4 2.6 Kap. 7.2: one).
+        Ebms::ProcessingModeMismatch
     } else if err.context.stage.contains("decompress") {
-        (
-            StatusCode::BAD_REQUEST,
-            "EBMS:0303",
-            "DecompressionFailure",
-            "Content",
-        )
+        Ebms::DecompressionFailure
     } else {
         match err.code {
-            ErrorCode::DecryptionFailed => (
-                StatusCode::BAD_REQUEST,
-                "EBMS:0102",
-                "FailedDecryption",
-                "Processing",
-            ),
+            ErrorCode::DecryptionFailed => Ebms::FailedDecryption,
             ErrorCode::SecurityVerificationFailed
             | ErrorCode::CertificateExpired
-            | ErrorCode::CertificateRevoked => (
-                StatusCode::BAD_REQUEST,
-                "EBMS:0101",
-                "FailedAuthentication",
-                "Processing",
-            ),
-            ErrorCode::PolicyViolation => (
-                StatusCode::BAD_REQUEST,
-                "EBMS:0103",
-                "PolicyNoncompliance",
-                "Processing",
-            ),
-            _ => (StatusCode::BAD_REQUEST, "EBMS:0004", "Other", "Content"),
+            | ErrorCode::CertificateRevoked => Ebms::FailedAuthentication,
+            ErrorCode::PolicyViolation => Ebms::PolicyNoncompliance,
+            _ => Ebms::Other,
         }
     };
+    let code = error.code();
     // The decryption failure text is uniform: never the cause.
     let description = if code == "EBMS:0102" {
         "decryption failed".to_string()
@@ -630,15 +623,13 @@ fn refusal(err: &AsxError, now: std::time::SystemTime) -> http::Response<Full<By
         err.message.clone()
     };
     let body = error_body(
-        now,
+        config.clock.now(),
         err.context.message_id.as_deref(),
-        code,
-        short,
-        category,
+        error,
         &description,
         None,
     );
-    with_body(status, SOAP, body)
+    (with_body(StatusCode::BAD_REQUEST, SOAP, body), Some(code))
 }
 
 // ── Sender authorization ─────────────────────────────────────────────────────

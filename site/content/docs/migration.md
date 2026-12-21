@@ -1,7 +1,51 @@
 +++
 title = "Migrating"
-description = "Every 0.20 to 0.21, 0.19 to 0.20, 0.18 to 0.19, 0.17 to 0.18, 0.16 to 0.17 and 0.15 to 0.16 wire change and API replacement, grouped by task."
+description = "Upgrading asx: every wire change and API replacement from 0.15 to 0.24, grouped by task."
 +++
+
+## 0.23 to 0.24: German energy-market AS2
+
+| Change | 0.23 | 0.24 | Consequence |
+|---|---|---|---|
+| **`Profile::bdew_as2()`** | | RzÜ 1.11 preset: RSASSA-PSS, AES-128-GCM `AuthEnvelopedData`, RSAES-OAEP, MP-ID as AS2-ID, https on 443, TR-03116-4 TLS | issue RSA-3072 certificates signed with RSASSA-PSS, one per side |
+| **AS2 inbound algorithms (`as2()`)** | what OpenSSL's PKCS#7 code verified; AES-CBC under RSA PKCS#1 v1.5 or OAEP-SHA-256 | SHA-1 refused (`insufficient-message-security`); RSASSA-PSS, AES-GCM `AuthEnvelopedData`, RSAES-OAEP and ECDH accepted | a partner still signing with SHA-1 must move to SHA-2 |
+| **AS2 signer** | any embedded certificate that verified, then compared with the pins | exactly one `SignerInfo`, naming a pinned certificate, before the signature is checked | |
+| **Stored AS4 receipt without `RefToMessageId`** | `is_nrr()` true | `is_nrr()` false | evidence must name the message |
+| **`SignatureAlgorithm::RsaPssSha256`, `KeyOp::RsaOaepSha512`** | | new variants | an external `Signer`/`Decrypter` matching exhaustively adds them |
+
+## 0.22 to 0.23: BDEW transfer rules, Peppol G3 and MLS, stored evidence
+
+| Change | 0.22 | 0.23 | Consequence |
+|---|---|---|---|
+| **BDEW: one payload per message** (RzÜ AS4 2.6 Kap. 7.2) | several sent and accepted | `send` refuses a second payload (`ErrorKind::Config`); inbound more than one part is `EBMS:0010` | send one Übertragungsdatei per message |
+| **BDEW: unsigned message** (RzÜ AS4 2.6 Kap. 5) | `EBMS:0103` | `EBMS:0101` | other presets keep `EBMS:0103` |
+| **`Receipt::is_nrr()`** | signed and a non-empty echo | re-checked on every read: names `message_id()`, echoes every `references()` entry with the same digest | a record changed in storage reads `false` |
+| **`Receipt`** | | `ref_to_message_id()`, `references()` | drop your own serde reader for `signal.ref_to_message_id` and `signal.nrr` |
+| **`eb:Error` attributes** | `origin="ebMS"` everywhere; `eb:To` mismatch `EBMS:0004` | `origin` per ebMS3 §6.7 (`security`, `reliability`); `eb:To` mismatch `EBMS:0003` | match on the code, not the origin |
+| **`ebms.code` on a refused receive** | a second mapping, which could differ from the wire | the code on the wire; empty for AS2 | |
+| **`peppol::Smp`** | `Smp::production(http, anchor)`, `Smp::test(http, anchor)` | `Smp::new(http, Network::Production)` | the G3 SMP CA ships with the crate; drop your anchor |
+| **Peppol trust anchor** | any certificate | `peppol::ap_anchor(Network::Production)`; `build()` refuses the G3 root, an SMP CA, a G2 CA, and production with test | replace the root anchor with `ap_anchor` |
+| **Trust anchors (all profiles)** | a path had to end at a self-signed root | it may end at any configured anchor, an intermediate CA included (RFC 5280); a CA configured next to its issuer stays an intermediate | anchoring a sub-CA alone admits only what it issued |
+| **Peppol inbound signer** | any `KeyInfo` with a certificate | a reference to an `#X509v3` BinarySecurityToken only (Peppol AS4 2.0.3 §4.7); else `EBMS:0103` | |
+| **Peppol MLS** | | `peppol::mls(&message)` → `Mls` (`always_send`, `receiver`, `fallback_receiver`, `document_reference`), `MLS_PROCESS`, `MLS_DOCUMENT_TYPE` | drop your own `MLS_TO`/`MLS_TYPE` handling |
+
+## 0.21 to 0.22: typed evidence and the Fahrplan test
+
+Stored records read as typed evidence, and the 4ÜNB Fahrplan connectivity test
+(Regelungen zum sicheren Austausch im Fahrplanprozess 2.3 §4.3.1, §5.3) is sent
+and received.
+
+| Change | 0.21 | 0.22 | Consequence |
+|---|---|---|---|
+| **Payload-less ping** | refused: every user message needed a payload | sent as one signed SOAP envelope, not encrypted, not compressed | the partner needs no encryption certificate for it |
+| **Fahrplan test** | `ping(..).service(FP)` silently sent the ebMS3 test service | sends Service `…/services/FP` with the ebMS3 test action, payload-less, under `Profile::bdew()` | a received FP test is receipted and recorded as a test, never handed to your handler |
+| **Ping refusals** | `action` and `service` ignored on a ping | an action, any other service, FP under another profile and FP with a payload are refused (`ErrorKind::Config`) | drop the setter calls |
+| **Payload-less test with `xenc:*`** | | refused | |
+| **Issued AS4 receipt record** | `signal.nrr` empty | the receipt's `ds:Reference`s | `references()` reads them |
+| **Outbound `local_party`** | the session id when unset | always the configured local party id | |
+| **`AuditRecord`** | serde fields only | `local_party()`, `protocol()`, `direction()`, `is_test()`, `signer()`, `references()` | drop your own serde reader for these fields |
+| **`Receipt::is_nrr()`** | | signed receipt with non-repudiation (AS4 NRR, AS2 MIC) | false only under `Quirk::ReceiptWithoutNonRepudiation` or `Quirk::UnsignedMdn` |
+| **Types** | crate-private | `Protocol`, `Direction`, `SignedReference` public | |
 
 ## 0.20 to 0.21: receipt evidence
 
@@ -181,8 +225,8 @@ See [keys and certificates](@/docs/keys.md).
 | `receive_with_mdn_with_reliability`, `As2ReceiveMdnRequest`, `As2ReceiveMdnOutput`, `As2MdnMode`, `As2MdnDedup`, `ParsedMdn`, `correlate_async_mdn` | synchronous MDNs: inside `As2::send`; asynchronous: `send_async_mdn` → `PendingMdn`, then `verify_async_mdn` |
 | `trace_context`, `output.traceparent` | removed: propagate from your tracing layer |
 | `RetryScheduler`, `DeliveryOutcome`, `RetryDecision`, `reliability` | the application schedules retries from `Error::kind()` and `is_retryable()`, resending the same `Message` (same id and timestamp) |
-| `smp` (`SmpClient`, `SmpConfig`, `SmpEndpoint`, `SmpLookupRequest`, `SmpSignaturePolicy`), `bdxl` (`SmlDiscovery`, `NaptrRecord`, `BdxlResolver`, `StaticBdxlResolver`, `HickoryBdxlResolver`, `bdxl_dns_name`, `legacy_cname_host`, `select_smp_base_url`) | `peppol::Smp::{production, test}(http, anchor).lookup(..)` → `Partner`; the SMP signature is always verified |
-| `sbdh`, `mls` | crate-private: put the complete document in the `Payload` |
+| `smp` (`SmpClient`, `SmpConfig`, `SmpEndpoint`, `SmpLookupRequest`, `SmpSignaturePolicy`), `bdxl` (`SmlDiscovery`, `NaptrRecord`, `BdxlResolver`, `StaticBdxlResolver`, `HickoryBdxlResolver`, `bdxl_dns_name`, `legacy_cname_host`, `select_smp_base_url`) | `peppol::Smp::new(http, network).lookup(..)` → `Partner`; the SMP signature is always verified |
+| `sbdh` | crate-private: put the complete document in the `Payload` |
 
 ### Receive
 
