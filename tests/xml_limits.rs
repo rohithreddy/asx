@@ -325,17 +325,19 @@ fn sbdh_document_limits() {
     use asx::__fuzz::sbdh::{
         SbdhDocumentIdentification, SbdhHeader, SbdhParty, StandardBusinessDocument,
     };
+    let sender_scheme = String::from("iso6523-actorid-upis");
+    let receiver_scheme = sender_scheme.clone();
     let base = String::from_utf8(
         StandardBusinessDocument {
             header: SbdhHeader {
                 header_version: "1.0".into(),
                 sender: SbdhParty {
                     identifier: "0088:s".into(),
-                    authority: "iso6523-actorid-upis".into(),
+                    authority: sender_scheme,
                 },
                 receiver: SbdhParty {
                     identifier: "0088:r".into(),
-                    authority: "iso6523-actorid-upis".into(),
+                    authority: receiver_scheme,
                 },
                 document_identification: SbdhDocumentIdentification {
                     standard: "urn:x".into(),
