@@ -772,16 +772,17 @@ mod tests {
     use super::*;
 
     fn sample_doc() -> StandardBusinessDocument {
+        let scheme = "iso6523-actorid-upis";
         StandardBusinessDocument {
             header: SbdhHeader {
                 header_version: "1.0".into(),
                 sender: SbdhParty {
                     identifier: "0007:1234567890".into(),
-                    authority: "iso6523-actorid-upis".into(),
+                    authority: scheme.into(),
                 },
                 receiver: SbdhParty {
                     identifier: "0007:9876543210".into(),
-                    authority: "iso6523-actorid-upis".into(),
+                    authority: scheme.into(),
                 },
                 business_scope: Vec::new(),
                 document_identification: SbdhDocumentIdentification {
@@ -995,15 +996,16 @@ mod business_scope_tests {
     use super::*;
 
     fn header_with(scopes: Vec<SbdhScope>) -> SbdhHeader {
+        let scheme = "iso6523-actorid-upis";
         SbdhHeader {
             header_version: "1.0".into(),
             sender: SbdhParty {
                 identifier: "0088:7315458756324".into(),
-                authority: "iso6523-actorid-upis".into(),
+                authority: scheme.into(),
             },
             receiver: SbdhParty {
                 identifier: "0088:4562458856624".into(),
-                authority: "iso6523-actorid-upis".into(),
+                authority: scheme.into(),
             },
             business_scope: scopes,
             document_identification: SbdhDocumentIdentification {
